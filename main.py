@@ -98,6 +98,9 @@ class Bot:
             self.core_state = "pending"
 
         # Sleeve: on every 10th trading bar, alternate buy / sell-all.
+        # (On a 240-bar race window the turns are bars 9, 19, ..., 239;
+        # the last turn's order is refused as after_end, so the race sees
+        # 1 core fill + 23 sleeve fills = 24 trades, above the 20 minimum.)
         if self.n % SLEEVE_EVERY_BARS == SLEEVE_EVERY_BARS - 1 and self.n > 0:
             if not self.sleeve_long:
                 amount = min(state.cash - CASH_BUFFER_UNITS, SLEEVE_CAP_UNITS)
@@ -120,6 +123,13 @@ class Bot:
                         "qty": self.sleeve_qty,
                         "max_slippage_bps": MAX_SLIPPAGE_BPS,
                     })
+        # Defensive: the buys of one reply may together spend at most the
+        # cash held when deciding. The core ($870) and the sleeve (max $125)
+        # can only coincide if the core buy was delayed onto a sleeve turn;
+        # then the sleeve waits a turn rather than over-spending.
+        buy_total = sum(int(o["notional_quote_units"]) for o in orders if o["side"] == "buy")
+        if buy_total > state.cash:
+            orders = [o for o in orders if not (o["side"] == "buy" and o["client_id"].startswith("s"))]
         return orders
 
 
